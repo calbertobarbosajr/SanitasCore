@@ -1,0 +1,40 @@
+
+services:
+
+  api:
+    build:
+      context: ./SanitasCore.Api
+      dockerfile: Dockerfile.dev
+
+    command: npm run dev
+
+    volumes:
+      - ./SanitasCore.Api:/app
+      - /app/node_modules
+
+    environment:
+      NODE_ENV: development
+
+    ports:
+      - "5000:3001"
+
+
+  web:
+    ports:
+      - "3000:80"
+
+
+  postgres:
+    ports:
+      - "5432:5432"
+
+
+  redis:
+    ports:
+      - "6379:6379"
+
+
+  rabbitmq:
+    ports:
+      - "5672:5672"
+      - "15672:15672"

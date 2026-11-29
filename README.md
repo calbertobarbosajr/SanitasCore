@@ -1,1 +1,1 @@
-# SanitasCore
+# Sanitas Core

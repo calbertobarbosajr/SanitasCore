@@ -155,3 +155,16 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Arquivos compilados
+npm-debug.log*
+
+# Arquivos temporarios
+
+.tmp/
+.temp/
+
+# Configuracoes locais do editor
+
+.vscode/
+.idea/

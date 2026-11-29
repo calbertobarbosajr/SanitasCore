@@ -1,0 +1,146 @@
+services:
+
+  postgres:
+
+    image: postgres:16
+
+    restart: unless-stopped
+
+    environment:
+
+      POSTGRES_USER: ${POSTGRES_USER}
+
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+      POSTGRES_DB: ${POSTGRES_DB}
+
+    healthcheck:
+
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+
+      interval: 5s
+
+      timeout: 5s
+
+      retries: 10
+
+    volumes:
+
+      - postgres_data:/var/lib/postgresql/data
+
+    networks:
+
+      - backend
+
+  redis:
+
+    image: redis:7-alpine
+
+    restart: unless-stopped
+
+    networks:
+
+      - backend
+
+  rabbitmq:
+
+    image: rabbitmq:4-management
+
+    restart: unless-stopped
+
+    environment:
+
+      RABBITMQ_DEFAULT_USER: admin
+
+      RABBITMQ_DEFAULT_PASS: admin123
+
+    networks:
+
+      - backend
+
+  migrate:
+
+    build:
+
+      context: ./SanitasCore.Api
+
+      dockerfile: Dockerfile.migrate
+
+    env_file:
+
+      - .env
+
+    depends_on:
+
+      postgres:
+
+        condition: service_healthy
+
+    restart: "no"
+
+    command: npm run db:migrate
+
+    networks:
+
+      - backend
+
+  api:
+
+    build:
+
+      context: ./SanitasCore.Api
+
+      dockerfile: Dockerfile.migrate
+
+    image: sanitascore-api
+
+    env_file:
+
+      - .env
+
+    depends_on:
+      postgres:
+        #condition: service_healthy
+        condition: service_completed_successfully
+
+    command: npm run db:migrate
+
+    restart: "no"
+
+    ports:
+
+      - "5000:3001"
+
+    networks:
+
+      - backend
+
+      - frontend
+
+  web:
+
+    build:
+
+      context: ./SanitasCore.Web
+
+    depends_on:
+
+      - api
+
+    ports:
+
+      - "3000:80"
+
+    networks:
+
+      - frontend
+
+volumes:
+
+  postgres_data:
+
+networks:
+
+  backend:
+
+  frontend:
