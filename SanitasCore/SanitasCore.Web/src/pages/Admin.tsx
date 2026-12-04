@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSanitasStore } from '../hooks/useSanitasStore';
 import { useToast, Toast } from '../components/Toast';
-import { esc, money, iso, generateSlots, TZ, fdate } from '../utils';
+// import { esc, money, iso, generateSlots, TZ, fdate } from '../utils';
+import { esc, money, iso, generateSlots, TZ } from '../utils';
 import type { Reminder, ServiceItem } from '../types';
 
 export function Admin() {

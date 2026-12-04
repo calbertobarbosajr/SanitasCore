@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { AppState, Provider, Appointment, Reminder } from '../types';
+// import type { AppState, Provider, Appointment, Reminder } from '../types';
+import type { AppState, Provider, Appointment } from '../types';
 import { iso, generateSlots } from '../utils';
 
 const SEED_DATA: AppState = {

@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useSanitasStore } from '../hooks/useSanitasStore';
 import { useToast, Toast } from '../components/Toast';
-import { esc, money, iso, fdate, generateSlots, TZ } from '../utils';
+// import { esc, money, iso, fdate, generateSlots, TZ } from '../utils';
+import { esc, money, iso,  generateSlots, TZ } from '../utils';
 
 export function Booking() {
   const { id } = useParams<{ id: string }>();
