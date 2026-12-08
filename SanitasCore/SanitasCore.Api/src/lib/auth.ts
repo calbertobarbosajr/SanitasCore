@@ -61,15 +61,21 @@ export const auth = betterAuth({
     minPasswordLength: 6 
   },
 
-  user: {
+    user: {
     additionalFields: {
       address: { type: "string", required: false, input: true },
       phone: { type: "string", required: false, input: true },
-      status: { type: "boolean", required: false, input: false },
+      
+      // ✅ MUDE DE 'input: false' PARA 'input: true'
+      status: { type: "boolean", required: false, input: true }, 
+      
       timeZone: { type: "string", required: false, input: true },
-      stripeCustomerId: { type: "string", required: false, input: false },
+      stripeCustomerId: { type: "string", required: false, input: false }, // Este pode continuar false (segurança)
       accountType: { type: "string", required: true, input: true },
       specialty: { type: "string", required: false, input: true },
+      
+      // ✅ GARANTA QUE 'times' TAMBÉM ESTEJA COMO input: true
+      times: { type: "string[]", required: false, input: true }, 
     },
   },
 

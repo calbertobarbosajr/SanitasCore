@@ -38,6 +38,8 @@ export const user = pgTable("user", {
   timeZone: varchar("time_zone", { length: 100 }),
   stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
 
+  times: text("times").array(), // Armazena ["08:00", "09:00", etc]
+
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
