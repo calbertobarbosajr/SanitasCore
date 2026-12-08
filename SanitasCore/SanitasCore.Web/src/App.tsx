@@ -5,6 +5,7 @@ import { Booking } from './pages/Booking';
 import { Admin } from './pages/Admin';
 import { Register } from './pages/Register';
 import { Plans } from './pages/Plans';
+import { Login } from './pages/Login';
 
 function App() {
   return (
@@ -18,6 +19,7 @@ function App() {
             <Route path="/admin" element={<Admin />} />
             <Route path="/cadastro" element={<Register />} />
             <Route path="/planos" element={<Plans />} />
+            <Route path="/login" element={<Login />} />
           </Routes>
         </main>
       </div>

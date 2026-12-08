@@ -1,3 +1,4 @@
+// SanitasCore.Api\src\db\schema.ts
 import {
   pgTable,
   varchar,
@@ -10,6 +11,8 @@ import {
   pgEnum,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
+
+export const accountTypeEnum = pgEnum("account_type", ["PROFISSIONAL", "CLINICA"]);
 
 // ==========================================
 // Enums
@@ -25,6 +28,8 @@ export const user = pgTable("user", {
   email: varchar("email", { length: 255 }).unique().notNull(),
   emailVerified: boolean("email_verified").default(false), // Better Auth usa boolean
   image: varchar("image", { length: 255 }),
+  accountType: accountTypeEnum("account_type").default("PROFISSIONAL").notNull(),
+  specialty: varchar("specialty", { length: 255 }),
   
   // Campos personalizados da Clínica
   address: text("address").default(""),
@@ -57,6 +62,9 @@ export const account = pgTable("account", {
   refreshToken: text("refresh_token"),
   idToken: text("id_token"),
   expiresAt: timestamp("expires_at"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at"),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+  scope: text("scope"),
   password: varchar("password", { length: 255 }), // Usado se habilitar login por email/senha no Better Auth
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
