@@ -1,3 +1,4 @@
+// SanitasCore.Web\src\types\index.ts
 export interface ServiceItem {
   n: string;
   p: number;
@@ -39,4 +40,17 @@ export interface AppState {
   reminders: Reminder[];
   me: string | null;
   plan: string;
+}
+
+export interface Service {
+  id: string;
+  name: string;
+  price: string; // numeric do Postgres chega como string
+  duration: number;
+  status: boolean | null;
+}
+
+export interface Reminder {
+  id: string;
+  description: string;
 }
