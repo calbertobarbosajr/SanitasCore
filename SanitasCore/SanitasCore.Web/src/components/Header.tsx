@@ -50,6 +50,17 @@ export function Header() {
               >
                 Painel
               </Link>
+
+              <Link 
+                to="/booking" 
+                className="px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Agendamentos
+              </Link>
+
+              <Link to="/planos" className="px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800">
+                Planos
+              </Link>
               
               <button 
                 onClick={handleLogout}

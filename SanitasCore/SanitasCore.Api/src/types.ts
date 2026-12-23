@@ -1,4 +1,4 @@
-// SanitasCore.Api\src\types.ts
+// SanitasCore\SanitasCore.Api\src\types.ts
 import type { auth } from "./lib/auth.js";
 
 export type AppEnv = {

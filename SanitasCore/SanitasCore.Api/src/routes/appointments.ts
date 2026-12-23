@@ -5,6 +5,10 @@ import { db } from "../db/index.js";
 import { appointment, service } from "../db/schema.js";
 import { authMiddleware } from "../middlewares/auth.js";
 import type { AppEnv } from "../types.js";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
+import { getPlan, PLANS } from "../lib/plans.js";
+
 
 export const appointmentsRoute = new Hono<AppEnv>();
 appointmentsRoute.use("*", authMiddleware);
@@ -12,6 +16,8 @@ appointmentsRoute.use("*", authMiddleware);
 // GET /api/appointments?date=2026-12-10
 appointmentsRoute.get("/", async (c) => {
   const user = c.get("user");
+  const userId = c.get("user").id;
+  const { whatsapp } = PLANS[await getPlan(userId)];
   const date = c.req.query("date");
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: "date inválida" }, 400);
 
@@ -30,7 +36,14 @@ appointmentsRoute.get("/", async (c) => {
     .innerJoin(service, eq(service.id, appointment.serviceId))
     .where(and(eq(appointment.userId, user.id), gte(appointment.appointmentDate, start), lt(appointment.appointmentDate, end)));
 
-  return c.json(rows);
+
+      
+
+    return c.json(rows.map((r) => ({
+      ...r,
+      // Assume telefone brasileiro com DDD
+      whatsappUrl: whatsapp ? `https://wa.me/55${r.phone.replace(/\D/g, "")}` : null,
+    })));
 });
 
 appointmentsRoute.delete("/:id", async (c) => {

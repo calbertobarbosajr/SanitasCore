@@ -7,9 +7,8 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 import { APIError } from "better-auth/api";
-
-// Importando o schema
-import { user, session, account, verification } from "../db/schema.js";
+// Importando o schema// Importando o schema
+import { user, session, account, verification, subscription } from "../db/schema.js";
 
 // Configuração de Ambiente
 const __filename = fileURLToPath(import.meta.url);
@@ -92,6 +91,12 @@ export const auth = betterAuth({
           }
 
           return { data: newUser };
+        },
+
+        after: async (newUser) => {
+          await db.insert(subscription)
+            .values({ userId: newUser.id, plan: "ESSENCIAL", status: "active", priceId: "free" })
+            .onConflictDoNothing();
         },
       },
     },

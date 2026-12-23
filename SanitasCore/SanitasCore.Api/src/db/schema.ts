@@ -1,4 +1,5 @@
 // SanitasCore.Api\src\db\schema.ts
+
 import {
   pgTable,
   varchar,
@@ -13,6 +14,7 @@ import {
 import { relations } from "drizzle-orm";
 
 export const accountTypeEnum = pgEnum("account_type", ["PROFISSIONAL", "CLINICA"]);
+
 
 // ==========================================
 // Enums
@@ -81,6 +83,14 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const professional = pgTable("professional", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  specialty: varchar("specialty", { length: 255 }),
+  userId: varchar("user_id", { length: 255 }).notNull().references(() => user.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // ==========================================
 // Tabelas da Aplicação
 // ==========================================
@@ -94,6 +104,7 @@ export const subscription = pgTable("subscription", {
   
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }),
 });
 
 export const service = pgTable("service", {
@@ -122,6 +133,7 @@ export const appointment = pgTable("appointment", {
 
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  professionalId: uuid("professional_id").references(() => professional.id, { onDelete: "cascade" }),
 });
 
 export const reminder = pgTable("reminder", {

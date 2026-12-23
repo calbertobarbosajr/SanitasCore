@@ -31,8 +31,21 @@ servicesRoute.get("/", async (c) => {
 // POST /api/services
 servicesRoute.post("/", zValidator("json", body), async (c) => {
   const user = c.get("user");
+  const userId = c.get("user").id;
+  const data = c.req.valid("json");
   const { name, price, duration } = c.req.valid("json");
-  const [created] = await db
+
+  const created = await withUserLock(userId, async (tx) => {
+      const count = await tx.$count(service, eq(service.userId, userId));
+      if (count >= PLANS[await getPlan(userId, tx)].services) return null;
+      const [row] = await tx.insert(service).values({ ...data, price: data.price.toFixed(2), userId }).returning();
+      return row;
+    });
+
+        return created ? c.json(created, 201) : c.json({ error: "Limite de serviços do seu plano atingido." }, 403);
+
+
+  const [createdA] = await db
     .insert(service)
     .values({ name, price: price.toFixed(2), duration, userId: user.id })
     .returning();

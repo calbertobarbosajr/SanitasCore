@@ -8,6 +8,15 @@ import { appointmentsRoute } from "./routes/appointments.js";
 import { remindersRoute } from "./routes/reminders.js";
 import { servicesRoute } from "./routes/services.js";
 
+
+import "./env.js";
+import { professionalsRoute } from "./routes/professionals.js";
+import { publicRoute } from "./routes/public.js";
+import { subscriptionRoute } from "./routes/subscription.js";
+import { webhookRoute } from "./routes/webhook.js";
+
+
+
 const port = 3001;
 
 const app = new Hono<{
@@ -27,9 +36,25 @@ app.use(
   })
 );
 
+app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+app.route("/api/stripe/webhook", webhookRoute);
+app.route("/api/public", publicRoute);
+app.route("/api/subscription", subscriptionRoute);
+app.route("/api/services", servicesRoute);
+app.route("/api/professionals", professionalsRoute);
+app.route("/api/reminders", remindersRoute);
+app.route("/api/appointments", appointmentsRoute);
+
 app.route("/api/services", servicesRoute);
 app.route("/api/reminders", remindersRoute);
 app.route("/api/appointments", appointmentsRoute);
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: "Erro interno" }, 500);
+});
+
+
 
 // --- Rotas do Better Auth ---
 app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
