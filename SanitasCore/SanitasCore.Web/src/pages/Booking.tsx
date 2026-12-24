@@ -1,211 +1,145 @@
 // SanitasCore.Web\src\pages\Booking.tsx
-import { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { useToast, Toast } from '../components/Toast';
-import { esc, money, iso, generateSlots, TZ } from '../utils';
+import { money, iso } from '../utils';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+const inputCls =
+  'w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
 
-interface ProviderData {
-  id: string;
+interface Details {
   name: string | null;
   specialty: string | null;
   address: string | null;
-  timeZone: string | null;
+  phone: string | null;
+  image: string | null;
+  status: boolean | null;
   times: string[] | null;
-  services: { id: string; name: string; price: string | number; duration: number }[];
+  services: { id: string; name: string; price: string; duration: number }[];
+  professionals: { id: string; name: string }[];
 }
 
 export function Booking() {
-  const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const { showToast, msg, visible } = useToast();
-  
-  const [provider, setProvider] = useState<ProviderData | null>(null);
-  const [blockedSlots, setBlockedSlots] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  
-  const [date, setDate] = useState(iso());
-  const [time, setTime] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', email: '', phone: '', serviceId: '' });
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { id } = useParams();
+  const { msg, visible, showToast } = useToast();
+  const [provider, setProvider] = useState<Details | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [taken, setTaken] = useState<string[]>([]);
+  const [form, setForm] = useState({ serviceId: '', professionalId: '', date: iso(), time: '', name: '', email: '', phone: '' });
+  const [sending, setSending] = useState(false);
+  const set = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
 
-  // 1. Carregar dados do profissional ao montar o componente
   useEffect(() => {
-    if (!id) return navigate('/');
-    
-    const fetchProvider = async () => {
-      try {
-        const res = await fetch(`${API_URL}/api/appointments/public/${id}`);
-        if (!res.ok) throw new Error('Profissional não encontrado');
-        const data = await res.json();
-        setProvider(data.provider);
-      } catch (err) {
-        showToast('Erro ao carregar dados do profissional.');
-        navigate('/');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchProvider();
-  }, [id, navigate, showToast]);
+    fetch(`${API_URL}/api/public/providers/${id}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then(setProvider)
+      .catch(() => setNotFound(true));
+  }, [id]);
 
-  // 2. Atualizar horários bloqueados quando a data mudar
+  const loadTaken = useCallback(async () => {
+    const params = new URLSearchParams({ date: form.date });
+    if (form.professionalId) params.set('professionalId', form.professionalId);
+    const res = await fetch(`${API_URL}/api/public/providers/${id}/taken?${params}`);
+    setTaken(res.ok ? await res.json() : []);
+  }, [id, form.date, form.professionalId]);
+
   useEffect(() => {
-    if (!id || !provider) return;
-    
-    const fetchBlockedSlots = async () => {
-      try {
-        const res = await fetch(`${API_URL}/api/appointments/public/${id}?date=${date}`);
-        if (res.ok) {
-          const data = await res.json();
-          setBlockedSlots(data.blockedSlots || []);
-        }
-      } catch (err) {
-        console.error("Erro ao buscar horários:", err);
-      }
-    };
-    fetchBlockedSlots();
-    setTime(null); // Resetar horário selecionado ao mudar a data
-  }, [date, id, provider]);
+    if (form.date) loadTaken();
+  }, [form.date, loadTaken]);
 
-  if (isLoading || !provider) {
-    return <div className="p-8 text-center text-slate-500">Carregando...</div>;
-  }
-
-  // Gera slots baseados nos horários configurados no perfil do profissional
-  const slots = provider.times && provider.times.length > 0 
-    ? provider.times 
-    : generateSlots({ start: "08:00", end: "18:00" }); // Fallback
-
-  const isTakenSlot = (t: string) => blockedSlots.includes(t);
+  if (notFound) return <p className="text-center text-slate-500">Profissional não encontrado.</p>;
+  if (!provider) return <p className="text-center text-slate-500">Carregando...</p>;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!form.name || !/\S+@\S+\.\S+/.test(form.email) || form.phone.replace(/\D/g, '').length < 10) {
-      return showToast('Preencha nome, e-mail válido e telefone com DDD.');
-    }
-    if (!time) return showToast('Escolha um horário livre.');
-    if (!form.serviceId) return showToast('Selecione um serviço.');
-    if (isTakenSlot(time)) return showToast('Esse horário acabou de ser ocupado. Escolha outro.');
+    const phone = form.phone.replace(/\D/g, '');
+    if (!form.serviceId || !form.time) return showToast('Escolha o serviço e o horário.');
+    if (phone.length < 10) return showToast('Informe o telefone com DDD.');
 
-    setIsSubmitting(true);
-
+    setSending(true);
     try {
-      const res = await fetch(`${API_URL}/api/appointments/public`, {
+      const res = await fetch(`${API_URL}/api/public/providers/${id}/appointments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: provider.id,
-          serviceId: form.serviceId,
-          date: date,
-          time: time,
-          name: form.name.trim(),
-          email: form.email.trim(),
-          phone: form.phone.replace(/\D/g, ''), // Salva apenas dígitos no banco
-        }),
+        body: JSON.stringify({ ...form, phone, professionalId: form.professionalId || undefined }),
       });
-
-      const result = await res.json();
-
+      const data = await res.json();
       if (!res.ok) {
-        throw new Error(result.error || 'Erro ao confirmar agendamento');
+        showToast(typeof data.error === 'string' ? data.error : 'Confira os dados informados.');
+      } else {
+        showToast('Consulta agendada!');
+        set('time', '');
       }
-
-      showToast('Agendamento confirmado com sucesso!');
-      setTimeout(() => navigate('/'), 1500);
-    } catch (err: any) {
-      showToast(err.message || 'Erro ao salvar agendamento.');
+      await loadTaken();
+    } catch {
+      showToast('Erro ao agendar.');
     } finally {
-      setIsSubmitting(false);
+      setSending(false);
     }
   };
 
+  const times = [...(provider.times ?? [])].sort();
+
   return (
-    <div className="space-y-6">
-      <Link to="/" className="text-sm text-teal-700 dark:text-teal-400 inline-block hover:underline">← Voltar</Link>
-      <div>
-        <h1 className="font-display text-3xl font-bold">{esc(provider.name || 'Profissional')}</h1>
-        <p className="text-slate-600 dark:text-slate-300">{esc(provider.specialty || 'Sem especialidade')} · {esc(provider.address || 'Sem endereço')}</p>
+    <div className="max-w-xl mx-auto space-y-5">
+      <div className="flex items-center gap-4">
+        {provider.image && <img src={provider.image} alt="" className="h-20 w-20 rounded-full object-cover" />}
+        <div>
+          <h1 className="font-display text-2xl font-bold">{provider.name}</h1>
+          <p className="text-sm text-slate-500">{[provider.specialty, provider.address, provider.phone].filter(Boolean).join(' · ')}</p>
+        </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid lg:grid-cols-2 gap-6">
-        {/* COLUNA 1: DADOS DO PACIENTE */}
-        <div className="bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-2xl p-5 space-y-4">
-          <div>
-            <label className="text-sm font-medium block mb-1">Nome completo</label>
-            <input required className="w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-              value={form.name} onChange={e => setForm({...form, name: e.target.value})} />
-          </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium block mb-1">E-mail</label>
-              <input required type="email" className="w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-                value={form.email} onChange={e => setForm({...form, email: e.target.value})} />
-            </div>
-            <div>
-              <label className="text-sm font-medium block mb-1">Telefone</label>
-              <input required type="tel" placeholder="(00) 00000-0000" className="w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-                value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} />
-            </div>
-          </div>
-          <div>
-            <label className="text-sm font-medium block mb-1">Serviço</label>
-            <select required className="w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-              value={form.serviceId} onChange={e => setForm({...form, serviceId: e.target.value})}>
-              <option value="">Selecione um serviço...</option>
-              {provider.services.map(s => (
-                <option key={s.id} value={s.id}>{esc(s.name)} – {s.price ? money(Number(s.price)) : 'Grátis'}</option>
+      {provider.status === false ? (
+        <p className="text-amber-600">Agenda fechada no momento.</p>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4 bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-2xl p-5">
+          <select required aria-label="Serviço" value={form.serviceId} onChange={(e) => set('serviceId', e.target.value)} className={inputCls}>
+            <option value="">Escolha o serviço</option>
+            {provider.services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} · {s.duration} min · {Number(s.price) ? money(Number(s.price)) : 'Grátis'}
+              </option>
+            ))}
+          </select>
+
+          {provider.professionals.length > 0 && (
+            <select aria-label="Profissional" value={form.professionalId} onChange={(e) => setForm((f) => ({ ...f, professionalId: e.target.value, time: '' }))} className={inputCls}>
+              <option value="">{provider.name}</option>
+              {provider.professionals.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className="text-sm font-medium block mb-1">Data</label>
-            <input required type="date" min={iso()} value={date} onChange={e => setDate(e.target.value)}
-              className="w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
-          </div>
-        </div>
+          )}
 
-        {/* COLUNA 2: SELEÇÃO DE HORÁRIO */}
-        <div className="bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-2xl p-5 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-bold">Horários Disponíveis</h3>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{TZ.find(t => t[0] === provider.timeZone)?.[1] || 'Horário local'}</span>
+          <input required type="date" aria-label="Data" min={iso()} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value, time: '' }))} className={inputCls} />
+
+          <div className="grid grid-cols-4 gap-2">
+            {times.map((t) => (
+              <button
+                key={t}
+                type="button"
+                disabled={taken.includes(t)}
+                onClick={() => set('time', t)}
+                aria-pressed={form.time === t}
+                className={`rounded-lg border px-2 py-1.5 text-xs font-mono disabled:opacity-30 disabled:line-through ${form.time === t ? 'border-teal-600 bg-teal-700 text-white' : 'border-stone-300 dark:border-slate-600'}`}
+              >
+                {t}
+              </button>
+            ))}
           </div>
-          
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-4 flex-1 content-start">
-            {slots.map(t => {
-              const taken = isTakenSlot(t); 
-              return (
-                <button 
-                  key={t} 
-                  type="button" 
-                  disabled={taken}
-                  onClick={() => !taken && setTime(t)}
-                  className={`py-2 rounded-lg text-sm border transition-colors ${
-                    time === t 
-                      ? 'bg-teal-700 border-teal-700 text-white' 
-                      : taken 
-                        ? 'bg-stone-200 dark:bg-slate-700 text-slate-400 line-through cursor-not-allowed' 
-                        : 'border-teal-600 text-teal-800 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {t}
-                </button>
-              );
-            })}
-          </div>
-          
-          <button 
-            type="submit" 
-            disabled={isSubmitting || !time}
-            className="mt-auto w-full rounded-lg bg-teal-700 hover:bg-teal-800 disabled:bg-slate-400 disabled:cursor-not-allowed text-white px-4 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-2 transition-colors"
-          >
-            {isSubmitting ? 'Confirmando...' : 'Confirmar agendamento'}
+          {!times.length && <p className="text-sm text-slate-500">Nenhum horário configurado.</p>}
+
+          <input required aria-label="Nome" placeholder="Seu nome" value={form.name} onChange={(e) => set('name', e.target.value)} className={inputCls} />
+          <input required type="email" aria-label="E-mail" placeholder="E-mail" value={form.email} onChange={(e) => set('email', e.target.value)} className={inputCls} />
+          <input required aria-label="Telefone" inputMode="tel" placeholder="Telefone com DDD" value={form.phone} onChange={(e) => set('phone', e.target.value)} className={inputCls} />
+
+          <button type="submit" disabled={sending} className="w-full rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50">
+            {sending ? 'Agendando...' : 'Confirmar consulta'}
           </button>
-        </div>
-      </form>
+        </form>
+      )}
       <Toast msg={msg} visible={visible} />
     </div>
   );

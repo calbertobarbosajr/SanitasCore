@@ -1,4 +1,5 @@
 ﻿// SanitasCore.Api\src\index.ts
+import "./env.js";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { auth } from "./lib/auth.js";
@@ -7,15 +8,15 @@ import { cors } from "hono/cors";
 import { appointmentsRoute } from "./routes/appointments.js";
 import { remindersRoute } from "./routes/reminders.js";
 import { servicesRoute } from "./routes/services.js";
-
-
 import "./env.js";
 import { professionalsRoute } from "./routes/professionals.js";
 import { publicRoute } from "./routes/public.js";
 import { subscriptionRoute } from "./routes/subscription.js";
 import { webhookRoute } from "./routes/webhook.js";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { profileRoute } from "./routes/profile.js";
 
-
+//import { avatarRoute } from "./routes/avatar.js";
 
 const port = 3001;
 
@@ -48,6 +49,15 @@ app.route("/api/appointments", appointmentsRoute);
 app.route("/api/services", servicesRoute);
 app.route("/api/reminders", remindersRoute);
 app.route("/api/appointments", appointmentsRoute);
+
+
+
+//app.route("/api/profile/avatar", avatarRoute);
+app.use("/uploads/*", serveStatic({ root: "./" }));
+app.route("/api/profile", profileRoute);
+
+
+
 
 app.onError((err, c) => {
   console.error(err);

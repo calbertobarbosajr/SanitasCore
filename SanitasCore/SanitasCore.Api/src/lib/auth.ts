@@ -10,6 +10,7 @@ import { APIError } from "better-auth/api";
 // Importando o schema// Importando o schema
 import { user, session, account, verification, subscription } from "../db/schema.js";
 
+
 // Configuração de Ambiente
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -59,6 +60,7 @@ export const auth = betterAuth({
     enabled: true, 
     minPasswordLength: 6 
   },
+
 
     user: {
     additionalFields: {

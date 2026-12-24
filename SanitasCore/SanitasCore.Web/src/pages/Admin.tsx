@@ -1,19 +1,25 @@
 // SanitasCore.Web\src\pages\Admin.tsx
 import { useState, useEffect } from 'react';
-import { useSearchParams, Navigate } from 'react-router-dom';
+import { useSearchParams, Navigate, Link } from 'react-router-dom';
 import { authClient, useSession } from '../lib/auth-client';
 import { useToast, Toast } from '../components/Toast';
+import { AvatarUpload } from '../components/AvatarUpload';
+import { PlanBadge } from '../components/PlanBadge';
+import { usePlan } from '../hooks/usePlan';
 import { money, iso, TZ } from '../utils';
 import type { Reminder, Service, Appointment } from '../types';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
-
 type Tab = 'agenda' | 'lembretes' | 'servicos' | 'perfil';
+
+// whatsappUrl só vem preenchido nos planos pagos
+type AgendaItem = Appointment & { whatsappUrl?: string | null };
 
 interface AdminUser {
   id: string;
   name?: string | null;
+  image?: string | null;
   accountType?: 'PROFISSIONAL' | 'CLINICA';
   specialty?: string | null;
   address?: string | null;
@@ -41,6 +47,12 @@ function extractPhoneNumber(phone: string) {
   return phone.replace(/\D/g, '');
 }
 
+// Usa a mensagem de erro da API quando houver (ex.: limite do plano)
+async function errorMessage(res: Response, fallback: string) {
+  const data = await res.json().catch(() => null);
+  return typeof data?.error === 'string' ? data.error : fallback;
+}
+
 const inputCls =
   'w-full rounded-lg border border-stone-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
 
@@ -51,13 +63,14 @@ export function Admin() {
   const { data: session, isPending } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const { msg, visible, showToast } = useToast();
+  const { plan, cancelAtPeriodEnd } = usePlan();
 
   const [tab, setTab] = useState<Tab>((searchParams.get('tab') as Tab) || 'agenda');
   const [selectedDate, setSelectedDate] = useState(iso());
 
   const [services, setServices] = useState<Service[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [appointments, setAppointments] = useState<AgendaItem[]>([]);
 
   const [isLoadingServices, setIsLoadingServices] = useState(false);
   const [isLoadingReminders, setIsLoadingReminders] = useState(false);
@@ -85,58 +98,46 @@ export function Admin() {
     }
   };
 
-  const addService = async (name: string, price: number, duration: number): Promise<boolean> => {
-  if (!name.trim() || isNaN(price) || price < 0) {
-    showToast('Dados inválidos.');
-    return false;
-  }
-  try {
-    const res = await fetch(`${API_URL}/api/services`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name.trim(), price, duration }),
-    });
-    if (!res.ok) throw new Error('Erro ao criar');
-    const created = await res.json();
-    setServices((prev) => [...prev, created]);
-    showToast('Serviço adicionado!');
-    return true;
-  } catch (err) {
-    console.error('Erro ao adicionar serviço:', err);
-    showToast('Erro ao salvar no servidor.');
-    return false;
-  }
-};
-
-const updateService = async (id: string, name: string, price: number, duration: number): Promise<boolean> => {
-  if (!name.trim() || isNaN(price) || price < 0) {
-    showToast('Dados inválidos.');
-    return false;
-  }
-  try {
-    const res = await fetch(`${API_URL}/api/services/${id}`, {
-      method: 'PUT',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name.trim(), price, duration }),
-    });
-    if (!res.ok) throw new Error('Erro ao atualizar');
-    const updated = await res.json();
-    setServices((prev) => prev.map((s) => (s.id === id ? updated : s)));
-    showToast('Serviço atualizado!');
-    return true;
-  } catch (err) {
-    console.error('Erro ao atualizar serviço:', err);
-    showToast('Erro ao atualizar no servidor.');
-    return false;
-  }
-};
+  // Cria (sem id) ou atualiza (com id) um serviço
+  const saveService = async (
+    id: string | null,
+    name: string,
+    price: number,
+    duration: number
+  ): Promise<boolean> => {
+    if (!name.trim() || isNaN(price) || price < 0) {
+      showToast('Dados inválidos.');
+      return false;
+    }
+    try {
+      const res = await fetch(`${API_URL}/api/services${id ? `/${id}` : ''}`, {
+        method: id ? 'PUT' : 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), price, duration }),
+      });
+      if (!res.ok) {
+        showToast(await errorMessage(res, 'Erro ao salvar no servidor.'));
+        return false;
+      }
+      const saved: Service = await res.json();
+      setServices((prev) => (id ? prev.map((s) => (s.id === id ? saved : s)) : [...prev, saved]));
+      showToast(id ? 'Serviço atualizado!' : 'Serviço adicionado!');
+      return true;
+    } catch (err) {
+      console.error('Erro ao salvar serviço:', err);
+      showToast('Erro ao salvar no servidor.');
+      return false;
+    }
+  };
 
   const removeService = async (id: string) => {
     try {
       const res = await fetch(`${API_URL}/api/services/${id}`, { method: 'DELETE', credentials: 'include' });
-      if (!res.ok) throw new Error('Erro ao excluir');
+      if (!res.ok) {
+        showToast(await errorMessage(res, 'Erro ao excluir do servidor.'));
+        return;
+      }
       setServices((prev) => prev.filter((s) => s.id !== id));
       showToast('Serviço removido.');
     } catch (err) {
@@ -168,8 +169,11 @@ const updateService = async (id: string, name: string, price: number, duration: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ description: description.trim() }),
       });
-      if (!res.ok) throw new Error('Erro ao criar');
-      const newReminder = await res.json();
+      if (!res.ok) {
+        showToast(await errorMessage(res, 'Erro ao salvar lembrete.'));
+        return;
+      }
+      const newReminder: Reminder = await res.json();
       setReminders((prev) => [newReminder, ...prev]);
     } catch (err) {
       console.error('Erro ao adicionar lembrete:', err);
@@ -223,8 +227,8 @@ const updateService = async (id: string, name: string, price: number, duration: 
   }, [tab]);
 
   useEffect(() => {
-    if (tab === 'lembretes') fetchReminders();
-  }, [tab]);
+    if (tab === 'lembretes' && plan && plan !== 'ESSENCIAL') fetchReminders();
+  }, [tab, plan]);
 
   useEffect(() => {
     if (tab === 'agenda') fetchAppointments();
@@ -238,10 +242,10 @@ const updateService = async (id: string, name: string, price: number, duration: 
 
   const user = session.user as unknown as AdminUser;
 
-  // Horários da agenda = horários configurados no perfil
+  // Horários da agenda = horários do perfil. Na Clínica, um horário pode ter várias consultas.
   const daySlots = [...(user.times ?? [])]
     .sort()
-    .map((t) => ({ t, a: appointments.find((a) => a.time === t) }));
+    .map((t) => ({ t, list: appointments.filter((a) => a.time === t) }));
 
   // ============================================================
   // 5. RENDERIZAÇÃO
@@ -255,6 +259,7 @@ const updateService = async (id: string, name: string, price: number, duration: 
             {user.accountType === 'CLINICA' ? 'Clínica' : 'Profissional'} · {user.specialty || 'Sem especialidade'}
           </p>
         </div>
+        <PlanBadge plan={plan} cancelAtPeriodEnd={cancelAtPeriodEnd} />
       </div>
 
       <div className="flex gap-1 border-b border-stone-200 dark:border-slate-700 overflow-x-auto">
@@ -290,22 +295,28 @@ const updateService = async (id: string, name: string, price: number, duration: 
             {isLoadingAppts ? (
               <div className="p-4 text-center text-slate-500">Carregando horários...</div>
             ) : daySlots.length > 0 ? (
-              daySlots.map(({ t, a }) => (
-                <div key={t} className="flex items-center gap-4 px-4 py-3 text-sm">
+              daySlots.map(({ t, list }) => (
+                <div key={t} className="flex items-start gap-4 px-4 py-3 text-sm">
                   <span className="w-12 font-mono font-bold">{t}</span>
-                  {a ? (
-                    <>
-                      <div className="flex-1">
-                        <span className="font-bold">{a.name}</span>
-                        <span className="text-slate-500 dark:text-slate-400"> · {a.service} · {a.phone}</span>
+                  <div className="flex-1 space-y-2">
+                    {list.length === 0 && <span className="text-slate-400 italic">Livre</span>}
+                    {list.map((a) => (
+                      <div key={a.id} className="flex items-center gap-4">
+                        <div className="flex-1">
+                          <span className="font-bold">{a.name}</span>
+                          <span className="text-slate-500 dark:text-slate-400"> · {a.service} · {a.phone}</span>
+                        </div>
+                        {a.whatsappUrl && (
+                          <a href={a.whatsappUrl} target="_blank" rel="noreferrer" className="text-teal-700 dark:text-teal-300 text-xs hover:underline font-medium">
+                            WhatsApp
+                          </a>
+                        )}
+                        <button onClick={() => cancelAppt(a.id)} className="text-red-600 text-xs hover:underline font-medium">
+                          Cancelar
+                        </button>
                       </div>
-                      <button onClick={() => cancelAppt(a.id)} className="text-red-600 text-xs hover:underline font-medium">
-                        Cancelar
-                      </button>
-                    </>
-                  ) : (
-                    <span className="flex-1 text-slate-400 italic">Livre</span>
-                  )}
+                    ))}
+                  </div>
                 </div>
               ))
             ) : (
@@ -318,23 +329,36 @@ const updateService = async (id: string, name: string, price: number, duration: 
       )}
 
       {/* ABA: LEMBRETES */}
-      {tab === 'lembretes' && (
-        <ReminderTab reminders={reminders} isLoading={isLoadingReminders} onAdd={addReminder} onDelete={deleteReminder} />
-      )}
+      {tab === 'lembretes' &&
+        (plan === null ? (
+          <p className="text-sm text-slate-500">Carregando plano...</p>
+        ) : plan === 'ESSENCIAL' ? (
+          <p className="text-sm">
+            Lembretes fazem parte dos planos pagos.{' '}
+            <Link to="/planos" className="underline">Ver planos</Link>
+          </p>
+        ) : (
+          <ReminderTab reminders={reminders} isLoading={isLoadingReminders} onAdd={addReminder} onDelete={deleteReminder} />
+        ))}
 
       {/* ABA: SERVIÇOS */}
       {tab === 'servicos' && (
         <ServicesTab
           services={services}
           isLoading={isLoadingServices}
-          onAdd={addService}
-          onUpdate={updateService}
+          limitReached={plan === 'ESSENCIAL' && services.length >= 1}
+          onSave={saveService}
           onRemove={removeService}
         />
       )}
 
       {/* ABA: PERFIL */}
-      {tab === 'perfil' && <ProfileTab user={user} showToast={showToast} />}
+      {tab === 'perfil' && (
+        <div className="max-w-xl space-y-4">
+          <AvatarUpload image={user.image ?? null} showToast={showToast} />
+          <ProfileTab user={user} showToast={showToast} />
+        </div>
+      )}
 
       <Toast msg={msg} visible={visible} />
     </div>
@@ -576,20 +600,21 @@ function ReminderTab({
 function ServicesTab({
   services,
   isLoading,
-  onAdd,
-  onUpdate,
+  limitReached,
+  onSave,
   onRemove,
 }: {
   services: Service[];
   isLoading: boolean;
-  onAdd: (n: string, p: number, d: number) => Promise<boolean>;
-  onUpdate: (id: string, n: string, p: number, d: number) => Promise<boolean>;
+  limitReached: boolean;
+  onSave: (id: string | null, n: string, p: number, d: number) => Promise<boolean>;
   onRemove: (id: string) => void;
 }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [duration, setDuration] = useState('30');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const blocked = limitReached && !editingId;
 
   const reset = () => {
     setName('');
@@ -607,9 +632,8 @@ function ServicesTab({
 
   const handleSubmit = async () => {
     const p = parseFloat(price.replace(',', '.'));
-    const d = Math.max(30, parseInt(duration, 10) || 30);
-    const ok = editingId ? await onUpdate(editingId, name, p, d) : await onAdd(name, p, d);
-    if (ok) reset();
+    const d = Math.min(480, Math.max(30, parseInt(duration, 10) || 30));
+    if (await onSave(editingId, name, p, d)) reset();
   };
 
   if (isLoading) return <p className="text-center text-slate-500">Carregando serviços...</p>;
@@ -624,13 +648,17 @@ function ServicesTab({
           placeholder="Preço R$" className={inputCls}
         />
         <input
-          type="number" min="30" step="30" value={duration}
+          type="number" min="30" max="480" step="30" value={duration}
           onChange={(e) => setDuration(e.target.value)}
           placeholder="Min" aria-label="Duração em minutos" className={inputCls}
         />
       </div>
       <div className="flex gap-2">
-        <button onClick={handleSubmit} className="rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 text-sm font-medium">
+        <button
+          onClick={handleSubmit}
+          disabled={blocked}
+          className="rounded-lg bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
           {editingId ? 'Salvar' : 'Adicionar'}
         </button>
         {editingId && (
@@ -639,6 +667,11 @@ function ServicesTab({
           </button>
         )}
       </div>
+      {blocked && (
+        <p className="text-sm text-amber-600">
+          O plano Essencial permite 1 serviço. <Link to="/planos" className="underline">Mudar plano</Link>
+        </p>
+      )}
 
       <div className="bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 rounded-2xl divide-y divide-stone-200 dark:divide-slate-700">
         {services.length ? (
