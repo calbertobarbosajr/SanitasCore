@@ -4,24 +4,26 @@
 // Ou: node testar-limites.mjs email@teste.com senha PROFISSIONAL
 // Ou: node testar-limites.mjs email@teste.com senha CLINICA
 
-// Usa a variável de ambiente ou um fallback seguro
-const API = process.env.TEST_API_URL || 'http://localhost:3001'; // Corrigido de API_URL para API
+// Usa a variável de ambiente ou um fallback seguro apenas para desenvolvimento local
+const API_URL = process.env.TEST_API_URL || 'http://localhost:3001';
 const ORIGIN = process.env.TEST_ORIGIN || 'http://localhost:5173';
 
-// Credenciais de teste (Hardcoded para teste local rápido)
-const TEST_EMAIL = "essencial@email.com.br";
-const TEST_PASSWORD = "Essencial"; // Certifique-se que esta é a senha correta deste usuário
-const TARGET_PLAN = process.argv[2] || 'ESSENCIAL'; 
+// Pega as credenciais de um usuário de teste específico
+// const TEST_EMAIL = process.env.TEST_USER_EMAIL;
+const TEST_EMAIL = "email@teste.com";
+// const TEST_PASSWORD = process.env.TEST_USER_PASSWORD;
+const TEST_PASSWORD = "ESSENCIAL";
+const TARGET_PLAN = process.argv[2] || 'ESSENCIAL'; // Permite passar como argumento ou usa padrão
 
 if (!TEST_EMAIL || !TEST_PASSWORD) {
-  console.error('❌ Erro: Defina TEST_USER_EMAIL e TEST_USER_PASSWORD');
+  console.error('❌ Erro: Defina TEST_USER_EMAIL e TEST_USER_PASSWORD no seu .env');
   process.exit(1);
 }
 
 let cookie = '';
 
 async function call(method, path, body) {
-  const res = await fetch(API + path, { // Agora 'API' está definido corretamente
+  const res = await fetch(API + path, {
     method,
     headers: { 'Content-Type': 'application/json', Origin: ORIGIN, Cookie: cookie },
     body: body ? JSON.stringify(body) : undefined,
@@ -32,20 +34,18 @@ async function call(method, path, body) {
   return { status: res.status, data, res };
 }
 
-// Corrigido: TARGET_PLAN em vez de targetPlan
-console.log(`\n🚀 Iniciando teste para o plano: ${TARGET_PLAN}\n`);
+console.log(`\n🚀 Iniciando teste para o plano: ${targetPlan}\n`);
 
-// Corrigido: TEST_EMAIL e TEST_PASSWORD em vez de email e password
-const login = await call('POST', '/api/auth/sign-in/email', { email: TEST_EMAIL, password: TEST_PASSWORD });
-if (login.status !== 200) throw new Error(`Login falhou (${login.status}): ${login.data?.message || 'Credenciais inválidas'}`);
+const login = await call('POST', '/api/auth/sign-in/email', { email, password });
+if (login.status !== 200) throw new Error(`Login falhou (${login.status}): ${login.data?.message}`);
 
 cookie = login.res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 const userId = login.data.user.id;
 
 // Verifica se o plano no banco corresponde ao que queremos testar
 const currentSub = (await call('GET', '/api/subscription')).data;
-if (currentSub.plan !== TARGET_PLAN) {
-  console.error(`⚠️ AVISO: O plano no banco é ${currentSub.plan}, mas você pediu para testar ${TARGET_PLAN}.`);
+if (currentSub.plan !== targetPlan) {
+  console.error(`⚠️ AVISO: O plano no banco é ${currentSub.plan}, mas você pediu para testar ${targetPlan}.`);
   console.error('Altere o plano no banco de dados antes de rodar este script.\n');
 }
 
@@ -75,18 +75,20 @@ async function fill(label, path, makeBody, maxAttempts, expectedToFailAt) {
 try {
   // 1. Teste de Serviços
   const beforeServices = (await call('GET', '/api/services')).data.length;
-  const serviceLimit = TARGET_PLAN === 'ESSENCIAL' ? 1 : 99; 
-  console.log(`\n--- Teste de Serviços (Limite do plano: ${TARGET_PLAN === 'ESSENCIAL' ? 1 : 'Ilimitado'}) ---`);
-  await fill('Serviços', '/api/services', (i) => ({ name: `TESTE SRV ${i}`, price: 10, duration: 30 }), serviceLimit + 2, TARGET_PLAN === 'ESSENCIAL' ? 1 : null);
+  const serviceLimit = targetPlan === 'ESSENCIAL' ? 1 : 99; // 99 é um "infinito" prático para teste
+  console.log(`\n--- Teste de Serviços (Limite do plano: ${targetPlan === 'ESSENCIAL' ? 1 : 'Ilimitado'}) ---`);
+  await fill('Serviços', '/api/services', (i) => ({ name: `TESTE SRV ${i}`, price: 10, duration: 30 }), serviceLimit + 2, targetPlan === 'ESSENCIAL' ? 1 : null);
 
   // 2. Teste de Profissionais Extras
-  const profLimit = TARGET_PLAN === 'CLINICA' ? 9 : 0;
+  // Lógica do seu código: total = 1 (dono) + count(profissionais). 
+  // Essencial/Profissional permitem 1 total (0 extras). Clínica permite 10 totais (9 extras).
+  const profLimit = targetPlan === 'CLINICA' ? 9 : 0;
   console.log(`\n--- Teste de Profissionais Extras (Limite de extras: ${profLimit}) ---`);
   await fill('Profissionais Extras', '/api/professionals', (i) => ({ name: `TESTE PROF ${i}` }), profLimit + 2, profLimit);
 
   // 3. Teste de Lembretes
-  console.log(`\n--- Teste de Lembretes (Permitido: ${TARGET_PLAN !== 'ESSENCIAL'}) ---`);
-  await fill('Lembretes', '/api/reminders', () => ({ description: 'TESTE LEMBRETE' }), 2, TARGET_PLAN === 'ESSENCIAL' ? 0 : null);
+  console.log(`\n--- Teste de Lembretes (Permitido: ${targetPlan !== 'ESSENCIAL'}) ---`);
+  await fill('Lembretes', '/api/reminders', () => ({ description: 'TESTE LEMBRETE' }), 2, targetPlan === 'ESSENCIAL' ? 0 : null);
 
   // 4. Teste de Consultas (Agendamentos)
   const provider = (await call('GET', `/api/public/providers/${userId}`)).data;
@@ -96,9 +98,9 @@ try {
     console.log('\n⚠️ Consultas: Cadastre pelo menos 1 serviço manualmente antes de testar agendamentos.');
   } else {
     const time = provider.times?.[0] ?? '09:00';
-    const apptLimit = TARGET_PLAN === 'ESSENCIAL' ? 30 : 35; 
+    const apptLimit = targetPlan === 'ESSENCIAL' ? 30 : 35; // 35 para testar se o ilimitado passa de 30
     
-    console.log(`\n--- Teste de Consultas no Mês (Limite: ${TARGET_PLAN === 'ESSENCIAL' ? 30 : 'Ilimitado'}) ---`);
+    console.log(`\n--- Teste de Consultas no Mês (Limite: ${targetPlan === 'ESSENCIAL' ? 30 : 'Ilimitado'}) ---`);
     
     let apptCreated = 0;
     let lastRes = null;
@@ -112,9 +114,9 @@ try {
       created.push(`/api/appointments/${lastRes.data.id}`);
     }
 
-    if (TARGET_PLAN === 'ESSENCIAL' && apptCreated === 30 && lastRes.status !== 201) {
+    if (targetPlan === 'ESSENCIAL' && apptCreated === 30 && lastRes.status !== 201) {
       console.log(`✅ Consultas: Bloqueado corretamente em 30 (Status ${lastRes.status}: ${lastRes.data?.error})`);
-    } else if (TARGET_PLAN !== 'ESSENCIAL' && apptCreated === 35) {
+    } else if (targetPlan !== 'ESSENCIAL' && apptCreated === 35) {
       console.log(`✅ Consultas: 35 criadas com sucesso (Ilimitado funcionando)`);
     } else {
       console.log(`❌ Consultas: Comportamento inesperado. Criou ${apptCreated}. Último status: ${lastRes?.status}`);
@@ -123,6 +125,7 @@ try {
 
 } finally {
   console.log('\n🧹 Limpando dados de teste...');
+  // Apaga na ordem inversa para evitar violação de foreign keys
   for (const path of created.reverse()) {
     await call('DELETE', path);
   }

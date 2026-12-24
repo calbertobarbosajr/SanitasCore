@@ -5,28 +5,50 @@ import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { db } from "../db/index.js";
 import { reminder } from "../db/schema.js";
-import { authMiddleware } from "../middlewares/auth.js";
+import { authMiddleware, requireReminders } from "../middlewares/auth.js";
 import type { AppEnv } from "../types.js";
 
 export const remindersRoute = new Hono<AppEnv>();
-remindersRoute.use("*", authMiddleware);
+// Exige login e um plano com lembretes (Profissional ou Clínica)
+remindersRoute.use("*", authMiddleware, requireReminders);
 
-remindersRoute.get("/", async (c) => {
-  const user = c.get("user");
-  return c.json(
-    await db.select().from(reminder).where(eq(reminder.userId, user.id)).orderBy(desc(reminder.createdAt))
-  );
+const validBody = zValidator(
+  "json",
+  z.object({
+    description: z.string().trim().min(1, "Escreva o lembrete.").max(500, "Máximo de 500 caracteres."),
+  }),
+  (result, c) => {
+    if (!result.success) return c.json({ error: result.error.issues[0]?.message ?? "Dados inválidos" }, 400);
+  },
+);
+
+const validId = zValidator("param", z.object({ id: z.uuid() }), (result, c) => {
+  if (!result.success) return c.json({ error: "Lembrete não encontrado" }, 404);
 });
 
-remindersRoute.post("/", zValidator("json", z.object({ description: z.string().trim().min(1) })), async (c) => {
-  const user = c.get("user");
+// GET /api/reminders (mais recentes primeiro)
+remindersRoute.get("/", async (c) => {
+  const rows = await db
+    .select()
+    .from(reminder)
+    .where(eq(reminder.userId, c.get("user").id))
+    .orderBy(desc(reminder.createdAt));
+  return c.json(rows);
+});
+
+// POST /api/reminders
+remindersRoute.post("/", validBody, async (c) => {
   const { description } = c.req.valid("json");
-  const [created] = await db.insert(reminder).values({ description, userId: user.id }).returning();
+  const [created] = await db.insert(reminder).values({ description, userId: c.get("user").id }).returning();
   return c.json(created, 201);
 });
 
-remindersRoute.delete("/:id", async (c) => {
-  const user = c.get("user");
-  await db.delete(reminder).where(and(eq(reminder.id, c.req.param("id")), eq(reminder.userId, user.id)));
+// DELETE /api/reminders/:id
+remindersRoute.delete("/:id", validId, async (c) => {
+  const [deleted] = await db
+    .delete(reminder)
+    .where(and(eq(reminder.id, c.req.valid("param").id), eq(reminder.userId, c.get("user").id)))
+    .returning({ id: reminder.id });
+  if (!deleted) return c.json({ error: "Lembrete não encontrado" }, 404);
   return c.json({ ok: true });
 });
